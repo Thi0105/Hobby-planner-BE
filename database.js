@@ -1,0 +1,28 @@
+const Database = require('better-sqlite3');
+const db = new Database('sessions.db');
+
+// Create table if not exists
+db.exec(`
+    CREATE TABLE IF NOT EXISTS sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        date TEXT NOT NULL,
+        time TEXT NOT NULL,
+        capacity INTEGER NOT NULL,
+        attendance INTEGER DEFAULT 0,
+        description TEXT NOT NULL,
+        address TEXT NOT NULL
+    )
+`)
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS attendees (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL,
+        people TEXT,
+        code TEXT,
+        FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    )
+`)
+
+module.exports = db;
