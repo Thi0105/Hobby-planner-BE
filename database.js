@@ -11,7 +11,8 @@ db.exec(`
         capacity INTEGER NOT NULL,
         attendance INTEGER DEFAULT 0,
         description TEXT NOT NULL,
-        address TEXT NOT NULL
+        address TEXT NOT NULL,
+        manage_code TEXT
     )
 `)
 
@@ -20,7 +21,7 @@ db.exec(`
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         session_id INTEGER NOT NULL,
         people TEXT,
-        code TEXT,
+        attendance_code TEXT,
         FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE
     )
 `)
