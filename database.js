@@ -5,6 +5,7 @@ const db = new Database('sessions.db');
 db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT,
         title TEXT NOT NULL,
         date TEXT NOT NULL,
         time TEXT NOT NULL,

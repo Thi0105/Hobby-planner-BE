@@ -9,26 +9,49 @@ const port = 3000
 app.use(cors())
 app.use(express.json())
 
-// Display all sessions
-app.get('/sessions', (req, res) => {
-    const sessions = db.prepare('SELECT * FROM sessions ORDER BY date ASC, time ASC').all()
-    const fullDetails = sessions.map(session => {
-        const going = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id)
-        const names = going.map(a => a.name).join(', ')
-        return {...session, name: names}
-    })
-     
-    res.json({sessions: fullDetails})
+// Display public sessions
+app.get('/sessions', (req, res) => {    
+    try {
+        const sessions = db.prepare(`
+            SELECT s.*, GROUP_CONCAT(a.name, ', ') AS attendees
+            FROM sessions s
+            LEFT JOIN attendees a ON s.id = a.session_id
+            WHERE s.type = 'public'
+            GROUP BY s.id
+            ORDER BY s.date ASC, s.time ASC
+        `).all()
+
+        res.json({sessions})
+    } catch (err) {
+        res.status(500).json({error: err.message})
+    }
 })
 
-app.get('/sessions/:id/manage', (req, res) => {
-    const {id} = req.params
-    const sessions = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
-    
-    const going = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(sessions.id)
-    const names = going.map(a => a.name).join(', ')
-     
-    res.json({...sessions, name: names})
+// Display private session by link
+app.get('/session/manage', (req, res) => { 
+    const {code} = req.query 
+
+    if (!code) {
+        return res.status(400).json({ error: "Missing code" });
+    }
+
+    try {
+        const session = db.prepare(`
+            SELECT s.*
+            FROM sessions s
+            LEFT JOIN attendees a ON s.id = a.session_id
+            WHERE s.manage_code = ?
+
+        `).get(code)
+
+        if (!session) {
+            return res.status(404).json({ error: "Session not found" });
+        }
+
+        res.json({session})
+    } catch (err) {
+        res.status(500).json({error: err.message})
+    }
 })
 
 // Attendee enroll themselves
@@ -95,10 +118,9 @@ app.delete('/session/go', (req, res) => {
 // Creator delete a session
 app.delete('/session/:id/manage', (req, res) => {
     const { id } = req.params
-    const { code } = req.body
 
     try {
-        const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ? AND manage_code = ?').run(id, code)
+        const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?').run(id)
         if (deleteSession.changes === 0) {
             return res.status(404).json({error: 'Session not found or invalid code'})
         }
@@ -109,27 +131,7 @@ app.delete('/session/:id/manage', (req, res) => {
     } 
 })
 
-app.get('/session/verify/:code', (req, res) => {
-    const { code } = req.params;
-    
-    const session = db.prepare(
-        `SELECT s.id, s.title, s.time, s.capacity, s.attendance, s.description, s.address
-        FROM attendees a
-        JOIN sessions s ON a.session_id = s.id
-        WHERE a.attendance_code = ?`
-    ).get(code);
-
-    if (!session) {
-        return res.status(404).json({ error: 'Session not found' });
-    }
-
-    const attendees = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id);
-    const names = attendees.map(a => a.name).join(', ');
-
-    res.json({ ...session, name: names });
-});
-
-// Show modify page 
+// Verify secret code then show modify page 
 app.post('/session/verify', (req, res) => {
     const {code} = req.body
 
@@ -143,7 +145,7 @@ app.post('/session/verify', (req, res) => {
             return res.json({...manageSession, name: names, role : 'creator'})
         }
     
-        const session = db.prepare('SELECT s.id, s.title, s.date, s.time, s.capacity, s.attendance, s.description, s.address FROM attendees a JOIN sessions s ON a.session_id = s.id WHERE a.attendance_code = ?').get(code)
+        const session = db.prepare('SELECT s.id, s.type, s.title, s.date, s.time, s.capacity, s.attendance, s.description, s.address FROM attendees a JOIN sessions s ON a.session_id = s.id WHERE a.attendance_code = ?').get(code)
     
         if(!session) {
             return res.status(403).json({error: 'Invalid or unknown code'})
@@ -158,20 +160,31 @@ app.post('/session/verify', (req, res) => {
     }
 })
 
+// Create a session
 app.post('/sessions/create', (req, res) => {
-    const {title, date, time, capacity, description, address} = req.body
+    const {type, title, date, time, capacity, description, address} = req.body
     const manageCode = crypto.randomBytes(4).toString('hex')
 
-    const result = db.prepare('INSERT INTO sessions(title, date, time, capacity, description, address, manage_code) VALUES (?, ?, ?, ?, ?, ?, ?)').run(title, date, time, capacity, description, address, manageCode)
-    const newSession = db.prepare('SELECT * FROM sessions where id = ?').get(result.lastInsertRowid)
-    
-    const manageUrl = `http://localhost:5173/sessions/${newSession.id}/manage?code=${manageCode}`
-    res.json({...newSession, manage_url: manageUrl, manage_code: manageCode})
+    try {
+        const result = db.prepare('INSERT INTO sessions (type, title, date, time, capacity, description, address, manage_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(type, title, date, time, capacity, description, address, manageCode)
+        const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(result.lastInsertRowid)
+        const manageUrl = `http://localhost:5173/sessions/${newSession.id}/manage?code=${manageCode}`;
+
+        res.json({
+            ...newSession,
+            manageUrl: manageUrl,
+            manageCode: manageCode,
+            message: `${type.charAt(0).toUpperCase() + type.slice(1)} session created successfully`
+        })
+
+    } catch (err) {
+        res.status(500).json({error: err.message})
+    }
 })
 
 app.put('/session/:id/manage', (req, res) => {
     const { id } = req.params
-    const { title, date, time, capacity, address, description } = req.body
+    const { type, title, date, time, capacity, address, description } = req.body
 
     try {
         const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
@@ -182,9 +195,9 @@ app.put('/session/:id/manage', (req, res) => {
 
         db.prepare(`
             UPDATE sessions
-            SET title = ?, date = ?, time = ?, capacity = ?, address = ?, description = ?
+            SET type = ?, title = ?, date = ?, time = ?, capacity = ?, address = ?, description = ?
             WHERE id = ?
-        `).run(title, date, time, capacity, address, description, id)
+        `).run(type, title, date, time, capacity, address, description, id)
 
         const updatedSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
         res.json(updatedSession)
