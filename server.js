@@ -9,12 +9,13 @@ const port = 3000
 app.use(cors())
 app.use(express.json())
 
+// Display all sessions
 app.get('/sessions', (req, res) => {
     const sessions = db.prepare('SELECT * FROM sessions ORDER BY date ASC, time ASC').all()
     const fullDetails = sessions.map(session => {
-        const going = db.prepare('SELECT people FROM attendees WHERE session_id = ?').all(session.id)
-        const names = going.map(a => a.people).join(', ')
-        return {...session, people: names}
+        const going = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id)
+        const names = going.map(a => a.name).join(', ')
+        return {...session, name: names}
     })
      
     res.json({sessions: fullDetails})
@@ -24,13 +25,13 @@ app.get('/sessions/:id/manage', (req, res) => {
     const {id} = req.params
     const sessions = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
     
-    const going = db.prepare('SELECT people FROM attendees WHERE session_id = ?').all(sessions.id)
-    const names = going.map(a => a.people).join(', ')
+    const going = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(sessions.id)
+    const names = going.map(a => a.name).join(', ')
      
-    res.json({...sessions, people: names})
+    res.json({...sessions, name: names})
 })
 
-
+// Attendee enroll themselves
 app.post('/sessions/:id/go', (req, res) => {
     const {id} = req.params
     const {name} = req.body
@@ -42,7 +43,7 @@ app.post('/sessions/:id/go', (req, res) => {
     const code = crypto.randomBytes(4).toString('hex')
     
     const insert = db.prepare('UPDATE sessions SET attendance = attendance +1 WHERE id = ?')
-    const update = db.prepare('INSERT INTO attendees(session_id, people, attendance_code) VALUES (?, ?, ?)')
+    const update = db.prepare('INSERT INTO attendees(session_id, name, attendance_code) VALUES (?, ?, ?)')
     
     const transaction = db.transaction(() => {
         insert.run(id)
@@ -53,9 +54,9 @@ app.post('/sessions/:id/go', (req, res) => {
         transaction()
         const updated = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
         const attendees = db.prepare('SELECT * FROM attendees WHERE session_id = ?').all(id)
-        const names = attendees.map(a => a.people).join(', ')
+        const names = attendees.map(a => a.name).join(', ')
         updated.attendees = attendees
-        updated.people = names
+        updated.name = names
         updated.code = code
         res.json(updated)
     } catch (err) {
@@ -63,7 +64,9 @@ app.post('/sessions/:id/go', (req, res) => {
     }
 })
 
+// Attendee remove themselves
 app.delete('/session/go', (req, res) => {
+    console.log('Body received:', req.body)
     const { code } = req.body
 
     if (!code) return res.status(400).json({ error: 'Attendance code required' });
@@ -89,12 +92,13 @@ app.delete('/session/go', (req, res) => {
     }
 })
 
+// Creator delete a session
 app.delete('/session/:id/manage', (req, res) => {
     const { id } = req.params
-    const { code } = req.query
+    const { code } = req.body
 
     try {
-        const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ? AND manage_code = ?'). run(id, code)
+        const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ? AND manage_code = ?').run(id, code)
         if (deleteSession.changes === 0) {
             return res.status(404).json({error: 'Session not found or invalid code'})
         }
@@ -102,31 +106,30 @@ app.delete('/session/:id/manage', (req, res) => {
         res.json({message: 'Session removed'})
     } catch (err) {
         res.status(500).json({error: err.message})
-    }
-    
+    } 
 })
 
 app.get('/session/verify/:code', (req, res) => {
     const { code } = req.params;
-
+    
     const session = db.prepare(
         `SELECT s.id, s.title, s.time, s.capacity, s.attendance, s.description, s.address
-         FROM attendees a
-         JOIN sessions s ON a.session_id = s.id
-         WHERE a.attendance_code = ?`
+        FROM attendees a
+        JOIN sessions s ON a.session_id = s.id
+        WHERE a.attendance_code = ?`
     ).get(code);
 
     if (!session) {
         return res.status(404).json({ error: 'Session not found' });
     }
 
-    const attendees = db.prepare('SELECT people FROM attendees WHERE session_id = ?').all(session.id);
-    const names = attendees.map(a => a.people).join(', ');
+    const attendees = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id);
+    const names = attendees.map(a => a.name).join(', ');
 
-    res.json({ ...session, people: names });
+    res.json({ ...session, name: names });
 });
 
-
+// Show modify page 
 app.post('/session/verify', (req, res) => {
     const {code} = req.body
 
@@ -134,10 +137,10 @@ app.post('/session/verify', (req, res) => {
         const manageSession = db.prepare('SELECT * FROM sessions WHERE manage_code = ?').get(code)
     
         if (manageSession) {
-            const attendees = db.prepare('SELECT people FROM attendees WHERE session_id = ?').all(manageSession.id)            
-            const names = attendees.map(a => a.people).join(', ')
+            const attendees = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(manageSession.id)            
+            const names = attendees.map(a => a.name).join(', ')
 
-            return res.json({...manageSession, people: names, role : 'creator'})
+            return res.json({...manageSession, name: names, role : 'creator'})
         }
     
         const session = db.prepare('SELECT s.id, s.title, s.date, s.time, s.capacity, s.attendance, s.description, s.address FROM attendees a JOIN sessions s ON a.session_id = s.id WHERE a.attendance_code = ?').get(code)
@@ -146,10 +149,10 @@ app.post('/session/verify', (req, res) => {
             return res.status(403).json({error: 'Invalid or unknown code'})
         }
 
-        const attendees = db.prepare('SELECT people FROM attendees WHERE session_id = ?').all(session.id);
-        const names = attendees.map(a => a.people).join(', ');
+        const attendees = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id);
+        const names = attendees.map(a => a.name).join(', ');
     
-        res.json({...session, people: names, role: 'attendee'})
+        res.json({...session, name: names, role: 'attendee'})
     } catch (err) {
         res.status(500).json({error: err.message})
     }
@@ -189,5 +192,21 @@ app.put('/session/:id/manage', (req, res) => {
         res.status(500).json({ error: err.message })
     }
 })
+
+app.delete('/session/:id/manage/participant', (req, res) => {
+    const { name } = req.body;
+    const sessionId = req.params.id
+ 
+    try {
+        const people = db.prepare('DELETE FROM attendees WHERE session_id = ? AND name = ?').run(sessionId, name);
+        if (people.changes === 0) return res.status(404).json({ error: 'Participant not found' });
+
+        const attendees = db.prepare('SELECT * FROM sessions WHERE id = ?').all(sessionId);
+        res.json(attendees);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 
 app.listen(port, () => console.log('Server running on port ' + port))

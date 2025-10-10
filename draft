@@ -1,0 +1,13 @@
+{role === 'creator' && (
+                        <div className="manage-participants">
+                            <h3>Manage Participants</h3>
+                            <ul>
+                                {session.people.split(',').map((person) => (
+                                    <li key={person}>
+                                        {person} 
+                                        <button onClick={() => handleRemoveParticipant(person)}>Remove</button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}

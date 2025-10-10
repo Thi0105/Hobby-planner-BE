@@ -20,7 +20,7 @@ db.exec(`
     CREATE TABLE IF NOT EXISTS attendees (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         session_id INTEGER NOT NULL,
-        people TEXT,
+        name TEXT,
         attendance_code TEXT,
         FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE
     )
