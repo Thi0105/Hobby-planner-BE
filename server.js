@@ -10,49 +10,36 @@ app.use(cors())
 app.use(express.json())
 
 // Display public sessions
-app.get('/sessions', (req, res) => {    
-    try {
-        const sessions = db.prepare(`
-            SELECT s.*, GROUP_CONCAT(a.name, ', ') AS attendees
-            FROM sessions s
-            LEFT JOIN attendees a ON s.id = a.session_id
-            WHERE s.type = 'public'
-            GROUP BY s.id
-            ORDER BY s.date ASC, s.time ASC
-        `).all()
+app.get('/sessions', (req, res) => {
+    const sessions = db.prepare('SELECT * FROM sessions ORDER BY date ASC, time ASC').all();
 
-        res.json({sessions})
-    } catch (err) {
-        res.status(500).json({error: err.message})
-    }
-})
+    const fullDetails = sessions.map(session => {
+        const attendees = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id);
+        return { ...session, attendees, attendance: attendees.length }; // name contains all attendee names
+    });
+
+    res.json({ sessions: fullDetails }); // send once
+});
+
 
 // Display private session by link
-app.get('/session/manage', (req, res) => { 
-    const {code} = req.query 
+app.get('/session/manage', (req, res) => {
+    const { code } = req.query;
 
-    if (!code) {
-        return res.status(400).json({ error: "Missing code" });
-    }
+    if (!code) return res.status(400).json({ error: "Missing code" });
 
     try {
-        const session = db.prepare(`
-            SELECT s.*
-            FROM sessions s
-            LEFT JOIN attendees a ON s.id = a.session_id
-            WHERE s.manage_code = ?
+        const session = db.prepare('SELECT * FROM sessions WHERE manage_code = ?').get(code);
+        if (!session) return res.status(404).json({ error: "Session not found" });
 
-        `).get(code)
+        const attendees = db.prepare('SELECT * FROM attendees WHERE session_id = ?').all(session.id);
+        session.attendees = attendees;
 
-        if (!session) {
-            return res.status(404).json({ error: "Session not found" });
-        }
-
-        res.json({session})
+        res.json({ session });
     } catch (err) {
-        res.status(500).json({error: err.message})
+        res.status(500).json({ error: err.message });
     }
-})
+});
 
 // Attendee enroll themselves
 app.post('/sessions/:id/go', (req, res) => {
@@ -206,20 +193,29 @@ app.put('/session/:id/manage', (req, res) => {
     }
 })
 
+// Creator remove attendee
 app.delete('/session/:id/manage/participant', (req, res) => {
     const { name } = req.body;
-    const sessionId = req.params.id
- 
+    const sessionId = req.params.id;
+
     try {
+        // Remove participant
         const people = db.prepare('DELETE FROM attendees WHERE session_id = ? AND name = ?').run(sessionId, name);
         if (people.changes === 0) return res.status(404).json({ error: 'Participant not found' });
 
-        const attendees = db.prepare('SELECT * FROM sessions WHERE id = ?').all(sessionId);
-        res.json(attendees);
+        // Decrement attendance in sessions table
+        db.prepare('UPDATE sessions SET attendance = attendance - 1 WHERE id = ?').run(sessionId);
+
+        // Fetch updated session details including attendees
+        const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
+        const attendees = db.prepare('SELECT * FROM attendees WHERE session_id = ?').all(sessionId);
+
+        res.json({ ...session, attendees });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
+
 
 
 app.listen(port, () => console.log('Server running on port ' + port))
