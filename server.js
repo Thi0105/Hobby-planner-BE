@@ -2,6 +2,7 @@ const express = require('express')
 const cors = require('cors')
 const crypto = require('crypto')
 const db = require('./database')
+const sendEmail = require('./email')
 
 const app = express()
 const port = 3000
@@ -11,14 +12,14 @@ app.use(express.json())
 
 // Display public sessions
 app.get('/sessions', (req, res) => {
-    const sessions = db.prepare('SELECT * FROM sessions ORDER BY date ASC, time ASC').all();
+    const sessions = db.prepare(`SELECT * FROM sessions WHERE type = 'Public' ORDER BY date ASC, time ASC`).all();
 
     const fullDetails = sessions.map(session => {
         const attendees = db.prepare('SELECT name FROM attendees WHERE session_id = ?').all(session.id);
-        return { ...session, attendees, attendance: attendees.length }; // name contains all attendee names
+        return { ...session, attendees, attendance: attendees.length }; 
     });
 
-    res.json({ sessions: fullDetails }); // send once
+    res.json({ sessions: fullDetails }); 
 });
 
 
@@ -41,23 +42,23 @@ app.get('/session/manage', (req, res) => {
     }
 });
 
-// Attendee enroll themselves
-app.post('/sessions/:id/go', (req, res) => {
+// Attendee enroll themselves from main page
+app.post('/sessions/:id/go', async (req, res) => {
     const {id} = req.params
-    const {name} = req.body
+    const {name, email} = req.body
     
-    if (!name) {
-        return res.status(400).json({ error: 'Name is required' })
+    if (!name || !email) {
+        return res.status(400).json({ error: 'Name and email are required' })
     }
     
     const code = crypto.randomBytes(4).toString('hex')
     
     const insert = db.prepare('UPDATE sessions SET attendance = attendance +1 WHERE id = ?')
-    const update = db.prepare('INSERT INTO attendees(session_id, name, attendance_code) VALUES (?, ?, ?)')
+    const update = db.prepare('INSERT INTO attendees(session_id, name, email, attendance_code) VALUES (?, ?, ?, ?)')
     
     const transaction = db.transaction(() => {
         insert.run(id)
-        update.run(id, name, code)
+        update.run(id, name, email, code)
     })
     
     try {
@@ -68,6 +69,13 @@ app.post('/sessions/:id/go', (req, res) => {
         updated.attendees = attendees
         updated.name = names
         updated.code = code
+
+        await sendEmail(
+            email,
+            `Joined Session: ${updated.title}`,
+            `Hi ${name}, you can use this code to remove yourself: ${code}`
+        )
+
         res.json(updated)
     } catch (err) {
         res.status(500).json({error: err.message})
@@ -148,7 +156,7 @@ app.post('/session/verify', (req, res) => {
 })
 
 // Create a session
-app.post('/sessions/create', (req, res) => {
+app.post('/sessions/create', async (req, res) => {
     const {type, title, date, time, capacity, description, address} = req.body
     const manageCode = crypto.randomBytes(4).toString('hex')
 
@@ -156,6 +164,12 @@ app.post('/sessions/create', (req, res) => {
         const result = db.prepare('INSERT INTO sessions (type, title, date, time, capacity, description, address, manage_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(type, title, date, time, capacity, description, address, manageCode)
         const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(result.lastInsertRowid)
         const manageUrl = `http://localhost:5173/sessions/${newSession.id}/manage?code=${manageCode}`;
+
+        await sendEmail(
+            email,
+            `Your session "${title}" has been created!`,
+            `Hi,\n\nYour session has been successfully created.\n\nManagement Code: ${manageCode}\n Send this link to invite your friends: ${manageUrl}`
+        ) 
 
         res.json({
             ...newSession,
@@ -165,10 +179,12 @@ app.post('/sessions/create', (req, res) => {
         })
 
     } catch (err) {
+        console.error('Error creating session:', err);
         res.status(500).json({error: err.message})
     }
 })
 
+// Update session details
 app.put('/session/:id/manage', (req, res) => {
     const { id } = req.params
     const { type, title, date, time, capacity, address, description } = req.body

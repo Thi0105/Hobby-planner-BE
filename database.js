@@ -7,6 +7,7 @@ db.exec(`
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         type TEXT,
         title TEXT NOT NULL,
+        email TEXT,
         date TEXT NOT NULL,
         time TEXT NOT NULL,
         capacity INTEGER NOT NULL,
@@ -22,6 +23,7 @@ db.exec(`
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         session_id INTEGER NOT NULL,
         name TEXT,
+        email TEXT,
         attendance_code TEXT,
         FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE
     )
