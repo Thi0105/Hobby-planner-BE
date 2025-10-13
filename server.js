@@ -6,6 +6,7 @@ const db = require('./database')
 const sendEmail = require('./email')
 
 const PORT = process.env.PORT
+const FRONTEND_URL = process.env.FRONTEND_URL
 
 const app = express()
 
@@ -165,7 +166,7 @@ app.post('/sessions/create', async (req, res) => {
     try {
         const result = db.prepare('INSERT INTO sessions (email, type, title, date, time, capacity, description, address, manage_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(email, type, title, date, time, capacity, description, address, manageCode)
         const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(result.lastInsertRowid)
-        const manageUrl = `http://localhost:5173/sessions/${newSession.id}/manage?code=${manageCode}`;
+        const manageUrl = `${FRONTEND_URL}/sessions/${newSession.id}/manage?code=${manageCode}`;
 
         await sendEmail(
             email,
