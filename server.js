@@ -10,7 +10,12 @@ const FRONTEND_URL = process.env.FRONTEND_URL
 
 const app = express()
 
-app.use(cors())
+app.use(cors({
+    origin: '*', // Allows requests from any origin (including the Vite frontend)
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'], // Allows all necessary HTTP methods
+    allowedHeaders: ['Content-Type'],
+
+}))
 app.use(express.json())
 
 // Display public sessions
