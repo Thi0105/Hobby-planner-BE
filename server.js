@@ -10,12 +10,7 @@ const FRONTEND_URL = process.env.FRONTEND_URL
 
 const app = express()
 
-app.use(cors({
-    origin: '*', // Allows requests from any origin (including the Vite frontend)
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'], // Allows all necessary HTTP methods
-    allowedHeaders: ['Content-Type'],
-
-}))
+app.use(cors())
 app.use(express.json())
 
 // Display public sessions
@@ -223,14 +218,11 @@ app.delete('/session/:id/manage/participant', (req, res) => {
     const sessionId = req.params.id;
 
     try {
-        // Remove participant
         const people = db.prepare('DELETE FROM attendees WHERE session_id = ? AND name = ?').run(sessionId, name);
         if (people.changes === 0) return res.status(404).json({ error: 'Participant not found' });
 
-        // Decrement attendance in sessions table
         db.prepare('UPDATE sessions SET attendance = attendance - 1 WHERE id = ?').run(sessionId);
 
-        // Fetch updated session details including attendees
         const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
         const attendees = db.prepare('SELECT * FROM attendees WHERE session_id = ?').all(sessionId);
 
