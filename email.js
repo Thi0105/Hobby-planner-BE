@@ -1,12 +1,11 @@
+require('dotenv').config()
 const nodemailer = require('nodemailer')
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
-        user: {
-            user: 'dinhnhatthi0105@gmail.com',
-            pass: 'zaqajqyruzgbvgfw'
-        }
+        user: 'dinhnhatthi0105@gmail.com',
+        pass: process.env.EMAIL_API_KEY
     }
 })
 
@@ -24,4 +23,4 @@ async function sendEmail(to, subject, text) {
     }
 }
 
-module.exports = sendEmail()
+module.exports = sendEmail

@@ -1,5 +1,5 @@
 const Database = require('better-sqlite3');
-const db = new Database('sessions.db');
+const db = new Database(process.env.SQLITE_DB_PATH);
 
 // Create table if not exists
 db.exec(`

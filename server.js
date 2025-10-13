@@ -1,11 +1,13 @@
+require('dotenv').config()
 const express = require('express')
 const cors = require('cors')
 const crypto = require('crypto')
 const db = require('./database')
 const sendEmail = require('./email')
 
+const PORT = process.env.PORT
+
 const app = express()
-const port = 3000
 
 app.use(cors())
 app.use(express.json())
@@ -42,7 +44,7 @@ app.get('/session/manage', (req, res) => {
     }
 });
 
-// Attendee enroll themselves from main page
+// Attendee enroll themselves
 app.post('/sessions/:id/go', async (req, res) => {
     const {id} = req.params
     const {name, email} = req.body
@@ -72,8 +74,8 @@ app.post('/sessions/:id/go', async (req, res) => {
 
         await sendEmail(
             email,
-            `Joined Session: ${updated.title}`,
-            `Hi ${name}, you can use this code to remove yourself: ${code}`
+            `Joined Session: ${updated.title}!`,
+            `Hi ${name}\n\nYou can use this code to remove yourself: ${code}`
         )
 
         res.json(updated)
@@ -157,11 +159,11 @@ app.post('/session/verify', (req, res) => {
 
 // Create a session
 app.post('/sessions/create', async (req, res) => {
-    const {type, title, date, time, capacity, description, address} = req.body
+    const {email, type, title, date, time, capacity, description, address} = req.body
     const manageCode = crypto.randomBytes(4).toString('hex')
 
     try {
-        const result = db.prepare('INSERT INTO sessions (type, title, date, time, capacity, description, address, manage_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(type, title, date, time, capacity, description, address, manageCode)
+        const result = db.prepare('INSERT INTO sessions (email, type, title, date, time, capacity, description, address, manage_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(email, type, title, date, time, capacity, description, address, manageCode)
         const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(result.lastInsertRowid)
         const manageUrl = `http://localhost:5173/sessions/${newSession.id}/manage?code=${manageCode}`;
 
@@ -234,4 +236,6 @@ app.delete('/session/:id/manage/participant', (req, res) => {
 
 
 
-app.listen(port, () => console.log('Server running on port ' + port))
+app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+});
